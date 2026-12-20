@@ -1,1 +1,1 @@
-# stargazer
+# STARGAZER
