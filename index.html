@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive Star Constellations</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at bottom, #0b1630 0%, #03060f 70%);
+      color: #e6eefc;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    canvas { display: block; cursor: crosshair; }
+
+    .ui-panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      background: rgba(10, 18, 38, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(140, 180, 255, 0.25);
+      border-radius: 12px;
+      padding: 14px 16px;
+      max-width: 280px;
+    }
+    .ui-panel h1 { font-size: 1.05rem; margin-bottom: 6px; letter-spacing: 0.4px; }
+    .ui-panel p { font-size: 0.8rem; color: #a8bddc; margin-bottom: 10px; line-height: 1.35; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      background: rgba(65, 115, 220, 0.25);
+      color: #dbe8ff;
+      border: 1px solid rgba(120, 170, 255, 0.4);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(65, 115, 220, 0.45); }
+    button.active { background: #3b73e0; border-color: #79a7ff; color: #fff; }
+
+    .info-card {
+      position: fixed;
+      bottom: 18px;
+      left: 16px;
+      background: rgba(10, 18, 38, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(140, 180, 255, 0.35);
+      border-radius: 12px;
+      padding: 14px 16px;
+      max-width: 320px;
+      display: none;
+    }
+    .info-card h2 { font-size: 1rem; color: #9fc2ff; margin-bottom: 4px; }
+    .info-card .meta { font-size: 0.75rem; color: #ffd479; margin-bottom: 6px; }
+    .info-card p { font-size: 0.82rem; color: #d5e2f7; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <canvas id="sky"></canvas>
+
+  <div class="ui-panel">
+    <h1>Star Constellations</h1>
+    <p>Hover or click any constellation to inspect it.</p>
+    <div class="controls">
+      <button id="toggleLines" class="active">Lines: On</button>
+      <button id="toggleLabels" class="active">Labels: On</button>
+      <button id="toggleTwinkle" class="active">Twinkle: On</button>
+    </div>
+  </div>
+
+  <div class="info-card" id="infoCard">
+    <h2 id="infoName"></h2>
+    <div class="meta" id="infoMeta"></div>
+    <p id="infoDesc"></p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("sky");
+    const ctx = canvas.getContext("2d");
+
+    let showLines = true;
+    let showLabels = true;
+    let twinkle = true;
+    let selected = null;
+    let hovered = null;
+
+    // Normalized coordinates (x: 0..1, y: 0..1)
+    const constellations = [
+      {
+        name: "Ursa Major (Big Dipper)",
+        season: "Spring • Northern Sky",
+        brightest: "Alioth",
+        desc: "Its seven brightest stars form the Big Dipper. The two outer stars of the bowl point straight toward Polaris (the North Star).",
+        stars: [
+          [0.10, 0.24], [0.16, 0.23], [0.21, 0.26], [0.26, 0.29],
+          [0.26, 0.37], [0.34, 0.38], [0.35, 0.29]
+        ],
+        edges: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]]
+      },
+      {
+        name: "Cassiopeia",
+        season: "Autumn • Northern Sky",
+        brightest: "Schedar",
+        desc: "Easily spotted by its distinct 'W' (or 'M') shape across the Milky Way.",
+        stars: [
+          [0.44, 0.16], [0.49, 0.22], [0.54, 0.17], [0.59, 0.24], [0.64, 0.18]
+        ],
+        edges: [[0,1],[1,2],[2,3],[3,4]]
+      },
+      {
+        name: "Orion",
+        season: "Winter • Equatorial",
+        brightest: "Rigel",
+        desc: "Known as the Hunter. Easily identified by the three bright stars in a row forming Orion's Belt.",
+        stars: [
+          [0.72, 0.24], [0.81, 0.26], // Shoulders (Betelgeuse, Bellatrix)
+          [0.75, 0.36], [0.77, 0.36], [0.79, 0.35], // Belt
+          [0.71, 0.49], [0.82, 0.48]  // Feet (Saiph, Rigel)
+        ],
+        edges: [[0,1],[0,2],[1,4],[2,3],[3,4],[2,5],[4,6],[5,6]]
+      },
+      {
+        name: "Leo",
+        season: "Spring • Zodiac",
+        brightest: "Regulus",
+        desc: "Its front stars form a backward question mark called the Sickle, representing the lion's mane.",
+        stars: [
+          [0.14, 0.62], [0.16, 0.56], [0.21, 0.54], [0.24, 0.59],
+          [0.21, 0.67], [0.33, 0.65], [0.39, 0.72], [0.31, 0.74]
+        ],
+        edges: [[0,1],[1,2],[2,3],[3,4],[4,7],[7,6],[6,5],[5,3]]
+      },
+      {
+        name: "Cygnus (Northern Cross)",
+        season: "Summer • Milky Way",
+        brightest: "Deneb",
+        desc: "Shaped like a swan flying south along the Milky Way, anchored by the bright supergiant Deneb.",
+        stars: [
+          [0.52, 0.42], [0.52, 0.52], [0.52, 0.66],
+          [0.44, 0.53], [0.60, 0.51]
+        ],
+        edges: [[0,1],[1,2],[3,1],[1,4]]
+      },
+      {
+        name: "Scorpius",
+        season: "Summer • Southern Sky",
+        brightest: "Antares",
+        desc: "Features a curved tail of stars and the red supergiant Antares at its heart.",
+        stars: [
+          [0.70, 0.62], [0.73, 0.65], [0.75, 0.69], [0.76, 0.75],
+          [0.79, 0.81], [0.84, 0.83], [0.87, 0.79], [0.85, 0.75]
+        ],
+        edges: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7]]
+      }
+    ];
+
+    let bgStars = [];
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      generateBgStars();
+    }
+
+    function generateBgStars() {
+      const count = Math.floor((canvas.width * canvas.height) / 5500);
+      bgStars = Array.from({ length: count }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 1.3 + 0.3,
+        phase: Math.random() * Math.PI * 2,
+        speed: Math.random() * 0.02 + 0.008
+      }));
+    }
+
+    function getStarPos(s) {
+      return { x: s[0] * canvas.width, y: s[1] * canvas.height };
+    }
+
+    function findConstellationAt(mx, my) {
+      for (const c of constellations) {
+        const pts = c.stars.map(getStarPos);
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+        const pad = 28;
+        if (
+          mx >= Math.min(...xs) - pad && mx <= Math.max(...xs) + pad &&
+          my >= Math.min(...ys) - pad && my <= Math.max(...ys) + pad
+        ) {
+          return c;
+        }
+      }
+      return null;
+    }
+
+    function updateInfoCard(c) {
+      const card = document.getElementById("infoCard");
+      if (!c) { card.style.display = "none"; return; }
+      document.getElementById("infoName").textContent = c.name;
+      document.getElementById("infoMeta").textContent = `${c.season} • Brightest: ${c.brightest}`;
+      document.getElementById("infoDesc").textContent = c.desc;
+      card.style.display = "block";
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background stars
+      for (const s of bgStars) {
+        if (twinkle) s.phase += s.speed;
+        const alpha = twinkle ? 0.35 + 0.65 * Math.abs(Math.sin(s.phase)) : 0.75;
+        ctx.fillStyle = `rgba(215, 230, 255, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Constellations
+      for (const c of constellations) {
+        const isActive = c === hovered || c === selected;
+        const pts = c.stars.map(getStarPos);
+
+        if (showLines || isActive) {
+          ctx.strokeStyle = isActive ? "rgba(130, 190, 255, 0.9)" : "rgba(110, 155, 230, 0.38)";
+          ctx.lineWidth = isActive ? 2 : 1.1;
+          ctx.beginPath();
+          for (const [a, b] of c.edges) {
+            ctx.moveTo(pts[a].x, pts[a].y);
+            ctx.lineTo(pts[b].x, pts[b].y);
+          }
+          ctx.stroke();
+        }
+
+        // Constellation stars
+        for (const p of pts) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, isActive ? 4.2 : 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = isActive ? "#ffffff" : "#cfe0ff";
+          ctx.shadowBlur = isActive ? 14 : 6;
+          ctx.shadowColor = isActive ? "#7bb8ff" : "#5e92f3";
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+
+        // Label
+        if (showLabels || isActive) {
+          const avgX = pts.reduce((acc, p) => acc + p.x, 0) / pts.length;
+          const minY = Math.min(...pts.map(p => p.y));
+          ctx.font = isActive ? "600 13px system-ui, sans-serif" : "12px system-ui, sans-serif";
+          ctx.fillStyle = isActive ? "#ffffff" : "rgba(190, 212, 248, 0.72)";
+          ctx.textAlign = "center";
+          ctx.fillText(c.name, avgX, minY - 12);
+        }
+      }
+
+      requestAnimationFrame(draw);
+    }
+
+    // Events
+    canvas.addEventListener("mousemove", e => {
+      hovered = findConstellationAt(e.clientX, e.clientY);
+      canvas.style.cursor = hovered ? "pointer" : "crosshair";
+      updateInfoCard(hovered || selected);
+    });
+
+    canvas.addEventListener("click", e => {
+      const hit = findConstellationAt(e.clientX, e.clientY);
+      selected = hit === selected ? null : hit;
+      updateInfoCard(selected || hovered);
+    });
+
+    document.getElementById("toggleLines").onclick = function () {
+      showLines = !showLines;
+      this.textContent = `Lines: ${showLines ? "On" : "Off"}`;
+      this.classList.toggle("active", showLines);
+    };
+    document.getElementById("toggleLabels").onclick = function () {
+      showLabels = !showLabels;
+      this.textContent = `Labels: ${showLabels ? "On" : "Off"}`;
+      this.classList.toggle("active", showLabels);
+    };
+    document.getElementById("toggleTwinkle").onclick = function () {
+      twinkle = !twinkle;
+      this.textContent = `Twinkle: ${twinkle ? "On" : "Off"}`;
+      this.classList.toggle("active", twinkle);
+    };
+
+    window.addEventListener("resize", resize);
+    resize();
+    draw();
+  </script>
+</body>
+</html>
